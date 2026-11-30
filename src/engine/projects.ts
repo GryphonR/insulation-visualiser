@@ -104,10 +104,13 @@ export function storedProjectsUsing(id: string, except: string): string[] {
 export const projectFileText = (p: Project) =>
   JSON.stringify({ ...p, materials: customMaterialsIn(p.scenarios.flatMap((s) => s.house.buildups.flatMap((b) => b.layers))) }, null, 1);
 
-/** Read a project file (throws on bad JSON). Its custom materials are registered first, or cleaning drops the layers made of them. */
-export function parseProjectFile(text: string): Project | null {
+/**
+ * Read a project file (throws on bad JSON). Its custom materials are registered first, or cleaning drops the layers made of them.
+ * `keep` false for a shared snapshot: its materials are only borrowed, not added to the user's own.
+ */
+export function parseProjectFile(text: string, keep = true): Project | null {
   const p = JSON.parse(text);
-  addImportedMaterials(p?.materials);
+  addImportedMaterials(p?.materials, keep);
   return sanitizeProject(p);
 }
 

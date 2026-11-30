@@ -134,8 +134,10 @@ export function junctionPsiFor(h: House, Bp: number, wall: Buildup | undefined, 
   if (!e || e.upstand !== 'calc') return upstandPsi(e);
   if (!wall || !floor || floor.floorType === 'suspended' || !wall.layers.length || !floor.layers.length) return UPSTAND_PSI.none;
   const em = e.mat && MAT[e.mat] ? e.mat : undefined;
+  // B′ to the nearest 0.5 m: Ψ moves under 0.001 W/mK for that, and a solve (~0.2 s) then isn't redone on every drag of a wall.
+  const B = Math.round(Bp * 2) / 2 || Bp;
   return junctionPsi({
-    wall: wall.layers, floor: floor.layers, Uwall: buildupU(wall), Ufloor: groundFloorU(floor, Bp, 0, e), b: Math.min(10, Math.max(0.5, Bp / 2)),
+    wall: wall.layers, floor: floor.layers, Uwall: buildupU(wall), Ufloor: groundFloorU(floor, B, 0, e), b: Math.min(10, Math.max(0.5, B / 2)),
     edge: e.edge !== 'none' && em ? { kind: e.edge, side: e.side ?? 'outside', D: e.D, mat: em, t: e.t ?? MAT[em].t } : undefined,
     upstand: e.upMat && MAT[e.upMat] && (e.upT ?? 0) > 0 ? { mat: e.upMat, t: e.upT! } : undefined,
     footK: e.footK, footDepth: e.footD,

@@ -10,6 +10,7 @@ import type { Basis, House, HouseResult } from '../engine/house';
 import { chain, newProject } from '../engine/house-scenarios';
 import { deleteStored, hasSaved, listProjects, loadActive, newProjectId, openStored, projectKey, rawStored, readStored, saveProject, updateStored } from '../engine/projects';
 import { download } from '../lib/util';
+import { keepMaterials } from '../engine/data';
 import { MAX_PROJECTS } from '../engine/limits';
 import type { ProjectInfo } from '../engine/projects';
 import type { Project, Scenario } from '../engine/house-scenarios';
@@ -126,6 +127,7 @@ export function ProjectProvider({ customStackups, setCustomStackups, children }:
   };
   const createProject = (p: Project) => {
     if (listProjects().length >= MAX_PROJECTS) return false;
+    keepMaterials(p.scenarios.flatMap((s) => s.house.buildups.flatMap((b) => b.layers))); // a copy of a shared project keeps the materials it borrowed
     const id = newProjectId(); setSaveOk(saveProject(id, p)); show(id, p);
     return true;
   };

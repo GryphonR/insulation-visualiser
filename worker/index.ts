@@ -35,7 +35,11 @@ async function sendLink(env: Env, email: string, url: string) {
   if (!r.ok) throw new Error(`Sending the sign-in email failed: ${r.status}`);
 }
 
-const auth = (env: Env) => betterAuth({
+// One per Worker instance (its env doesn't change), not one per request.
+const auths = new WeakMap<Env, ReturnType<typeof makeAuth>>();
+const auth = (env: Env) => { let a = auths.get(env); if (!a) auths.set(env, (a = makeAuth(env))); return a; };
+
+const makeAuth = (env: Env) => betterAuth({
   appName: 'Insuliser',
   baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
@@ -52,6 +56,7 @@ export default {
     const a = auth(env);
     if (url.pathname.startsWith('/api/auth/sign-in/') && req.method === 'POST') {
       // Per address as well as per IP, so nobody's inbox can be flooded from many IPs.
+      // shortcut: so someone can also hold another's email sign-in at 429 (Google still works); add Turnstile if that's ever abused.
       const email = await req.clone().json().then((b: any) => String(b?.email ?? '').toLowerCase(), () => '');
       const keys = [`ip:${req.headers.get('CF-Connecting-IP') ?? ''}`, ...(email ? [`email:${email}`] : [])];
       for (const key of keys) if (!(await env.SIGNIN_LIMIT.limit({ key })).success) {

@@ -34,7 +34,7 @@ export async function admin(req: Request, db: D1Database, me: { id: string; emai
       (SELECT COUNT(DISTINCT userId) FROM session WHERE updatedAt >= ?1) AS active7,
       (SELECT COUNT(DISTINCT userId) FROM session WHERE updatedAt >= ?2) AS active30,
       (SELECT COUNT(*) FROM items WHERE kind = 'projects' AND deleted = 0) AS projects,
-      (SELECT COALESCE(SUM(length(CAST(body AS BLOB))), 0) FROM items) AS bytes,
+      (SELECT COALESCE(SUM(length(CAST(body AS BLOB))), 0) FROM items) + (SELECT COALESCE(SUM(length(CAST(body AS BLOB))), 0) FROM shares) AS bytes,
       (SELECT COUNT(*) FROM consent WHERE updates = 1) AS optedIn`).bind(nowIso(7 * DAY), nowIso(30 * DAY)).first());
   }
 
@@ -46,7 +46,8 @@ export async function admin(req: Request, db: D1Database, me: { id: string; emai
       (SELECT MAX(updatedAt) FROM session s WHERE s.userId = u.id) AS lastSeen,
       c.terms_at AS termsAt, COALESCE(c.updates, 0) AS updates,
       (SELECT COUNT(*) FROM items i WHERE i.user_id = u.id AND i.kind = 'projects' AND i.deleted = 0) AS projects,
-      (SELECT COALESCE(SUM(length(CAST(body AS BLOB))), 0) FROM items i WHERE i.user_id = u.id) AS bytes
+      (SELECT COALESCE(SUM(length(CAST(body AS BLOB))), 0) FROM items i WHERE i.user_id = u.id)
+        + (SELECT COALESCE(SUM(length(CAST(body AS BLOB))), 0) FROM shares sh WHERE sh.user_id = u.id) AS bytes
       FROM user u LEFT JOIN consent c ON c.user_id = u.id
       WHERE lower(u.email) LIKE ? ESCAPE '\\' ORDER BY u.createdAt DESC LIMIT 200`).bind(`%${q}%`).all();
     return json(results);
@@ -100,7 +101,8 @@ export async function admin(req: Request, db: D1Database, me: { id: string; emai
       await db.prepare('INSERT INTO admins (email, added_by, added_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').bind(email, me.email.toLowerCase(), Date.now()).run();
       return json({ ok: true });
     }
-    const email = decodeURIComponent(am[1] ?? '').toLowerCase();
+    let email: string;
+    try { email = decodeURIComponent(am[1] ?? '').toLowerCase(); } catch { return json({ error: 'not found' }, 404); }
     const r = await db.prepare('DELETE FROM admins WHERE email = ?').bind(email).run();
     if (!r.meta.changes) return json({ error: 'not found' }, 404);
     // Their open sessions would otherwise keep the page open until they expire; signing them out makes the removal take hold now.

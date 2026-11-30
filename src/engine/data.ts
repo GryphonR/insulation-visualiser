@@ -265,13 +265,30 @@ const regroup = () => {
 const validCustom = (m: Material) =>
   !!m && typeof m.id === 'string' && typeof m.name === 'string' && Number.isFinite(m.rho) && Number.isFinite(m.cp) && ((m.k ?? 0) > 0 || (m.R ?? 0) > 0) && Number.isFinite(m.t);
 
-/** Custom materials carried in an imported project file: keeps the valid ones this browser doesn't already have. */
-export function addImportedMaterials(list: unknown): void {
-  if (Array.isArray(list)) for (const m of list as Material[]) if (validCustom(m) && !MAT[m.id]) saveCustomMaterial(m);
+/** Borrowed: a custom material known only for showing someone else's shared project (in MAT, not listed, stored or synced). */
+const borrowed = (id: string) => MAT[id]?.cat === 'custom' && !MATERIALS.includes(MAT[id]);
+
+/**
+ * Custom materials carried in an imported project file: keeps the valid ones this browser doesn't already have.
+ * `keep` false only borrows them, for a shared snapshot being looked at: they draw and run, but aren't added to the user's own.
+ */
+export function addImportedMaterials(list: unknown, keep = true): void {
+  if (!Array.isArray(list)) return;
+  for (const m of list as Material[]) {
+    if (!validCustom(m) || (MAT[m.id] && !(keep && borrowed(m.id)))) continue;
+    if (keep) saveCustomMaterial(m); else MAT[m.id] = { ...m, cat: 'custom' };
+  }
 }
 
-/** Custom materials used by any of these build-up layers: what a project file needs to carry. */
-export const customMaterialsIn = (layers: Array<[string, number]>): Material[] => customMaterials().filter((m) => layers.some(([id]) => id === m.id));
+/** Custom materials used by any of these build-up layers (borrowed ones too): what a project file needs to carry. */
+export const customMaterialsIn = (layers: Array<[string, number]>): Material[] =>
+  [...new Set(layers.map(([id]) => id))].map((id) => MAT[id]).filter((m) => m?.cat === 'custom');
+
+/** Every custom material in use here, borrowed ones too: what a worker needs to run a build-up. */
+export const knownCustomMaterials = (): Material[] => Object.values(MAT).filter((m) => m.cat === 'custom');
+
+/** Make borrowed materials these layers use the user's own (on making their own copy of a shared project). */
+export const keepMaterials = (layers: Array<[string, number]>) => customMaterialsIn(layers).forEach((m) => { if (borrowed(m.id)) saveCustomMaterial(m); });
 
 /** The materials the user added, always in the 'custom' group. */
 export const customMaterials = (): Material[] => MATERIALS.filter((m) => m.cat === 'custom');

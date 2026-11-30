@@ -11,5 +11,7 @@
     "isolatedModules": true,
     "types": ["vite/client"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Runs the worker's API in Node (D1 and node: types the app doesn't have); like the worker's own tests, vitest checks it by running.
+  "exclude": ["src/engine/sync.test.ts"]
 }

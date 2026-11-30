@@ -31,6 +31,8 @@ export async function deleteUser(db: D1Database, userId: string) {
 }
 
 export const MAX_SHARES = 50;
+/** All of one user's shared snapshots together: about ten of the largest projects. */
+export const MAX_SHARE_BYTES = 20_000_000;
 
 /** Anyone with the link: a shared snapshot, read-only. */
 export async function shared(db: D1Database, id: string): Promise<Response> {
@@ -58,8 +60,8 @@ async function shares(req: Request, db: D1Database, userId: string, path: string
   const name = typeof b?.name === 'string' ? b.name.trim().slice(0, 120) : '';
   if (typeof b?.project !== 'string' || !/^[\w-]{1,64}$/.test(b.project) || !name || typeof b.body !== 'string') return json({ error: 'project, name and body required' }, 400);
   try { if (typeof JSON.parse(b.body) !== 'object') throw new Error(); } catch { return json({ error: 'body must be JSON' }, 400); }
-  const c = await db.prepare('SELECT COUNT(*) AS n FROM shares WHERE user_id = ?').bind(userId).first<{ n: number }>();
-  if (c && c.n >= MAX_SHARES) return json({ error: 'limit' }, 403);
+  const c = await db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(length(CAST(body AS BLOB))), 0) AS bytes FROM shares WHERE user_id = ?').bind(userId).first<{ n: number; bytes: number }>();
+  if (c && (c.n >= MAX_SHARES || c.bytes + new TextEncoder().encode(b.body).length > MAX_SHARE_BYTES)) return json({ error: 'limit' }, 403);
   const share = { id: crypto.randomUUID(), name, created: Date.now() };
   await db.prepare('INSERT INTO shares (id, user_id, project_id, name, body, created) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(share.id, userId, b.project, name, b.body, share.created).run();
@@ -135,5 +137,7 @@ export async function api(req: Request, db: D1Database, userId: string, path: st
     : await db.prepare('UPDATE items SET body = ?, rev = rev + 1, updated = ?, deleted = ? WHERE user_id = ? AND kind = ? AND id = ? AND rev = ?')
       .bind(body, now, deleted, userId, kind, id, base).run();
   if (!res.meta.changes) return json(await current(), 409);
+  // A deleted project's share links stop too: nothing would list them any more, so nobody could.
+  if (deleted) await db.prepare('DELETE FROM shares WHERE user_id = ? AND project_id = ?').bind(userId, id).run();
   return json({ id, rev: base + 1, updated: now, deleted });
 }

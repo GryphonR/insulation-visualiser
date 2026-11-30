@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { api, MAX_BODY, shared } from './api';
+import { api, MAX_BODY, MAX_SHARE_BYTES, shared } from './api';
 import { testDb } from './d1-shim';
 import { MAX_PROJECTS, MAX_SCENARIOS } from '../src/engine/limits';
 
@@ -105,5 +105,23 @@ describe('sync API', () => {
     expect((await shared(db, s.id)).status).toBe(200);
     await call('alice', 'DELETE', `/api/shares/${s.id}`);
     expect((await shared(db, s.id)).status).toBe(404);
+  });
+
+  it('stops a project\'s share links when the project is deleted', async () => {
+    const post = (b: unknown) => api(new Request('http://x/api/shares', { method: 'POST', body: JSON.stringify(b) }), db, 'alice', '/api/shares').then((r) => r.json());
+    await call('alice', 'PUT', '/api/projects/p1', '{}', 0);
+    const a = await post({ project: 'p1', name: 'A', body: '{}' }), b = await post({ project: 'p2', name: 'B', body: '{}' });
+    await call('alice', 'DELETE', '/api/projects/p1', undefined, 1);
+    expect((await shared(db, a.id)).status).toBe(404);
+    expect((await shared(db, b.id)).status).toBe(200);
+  });
+
+  it('caps each user\'s shared links by count and by total size', async () => {
+    const post = (body: string) => api(new Request('http://x/api/shares', { method: 'POST', body: JSON.stringify({ project: 'p1', name: 'A', body }) }), db, 'alice', '/api/shares');
+    const big = `{"x":"${'a'.repeat(MAX_BODY - 100)}"}`;
+    let n = 0;
+    while ((await post(big)).status === 200) n++;
+    expect(n).toBeGreaterThan(0);
+    expect(n * (MAX_BODY - 100)).toBeLessThanOrEqual(MAX_SHARE_BYTES);
   });
 });
